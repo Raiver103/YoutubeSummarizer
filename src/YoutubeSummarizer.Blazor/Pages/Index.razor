@@ -1,0 +1,118 @@
+﻿@page "/"
+@inject IHttpClientFactory HttpClientFactory
+@inject ILogger<Index> Logger
+
+<PageTitle>YoutubeSummarizer</PageTitle>
+
+<div class="summarizer-container">
+    <div class="floating-element"></div>
+    <div class="floating-element"></div>
+    <div class="floating-element"></div>
+    
+    <div class="summarizer-card">
+        <h1 class="summarizer-title">YouTube Video Summarizer</h1>
+        <p class="summarizer-description">Enter a YouTube video URL to get an AI-generated summary</p>
+        
+        <div class="mb-4">
+            <input 
+                type="text" 
+                class="form-control youtube-input" 
+                @bind="youtubeUrl" 
+                @bind:event="oninput"
+                placeholder="https://www.youtube.com/watch?v=..."
+                required 
+                disabled="@isProcessing" />
+        </div>
+        
+        <div class="d-grid">
+            <button 
+                class="btn summarize-btn" 
+                @onclick="SummarizeVideoAsync"
+                disabled="@(string.IsNullOrWhiteSpace(youtubeUrl) || isProcessing)">
+                @if (isProcessing)
+                {
+                    <span>Processing...</span>
+                }
+                else
+                {
+                    <span>Summarize</span>
+                }
+            </button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(responseMessage))
+        {
+            <div class="mt-4 p-3 response-card">
+                <p class="mb-0">@responseMessage</p>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string youtubeUrl = string.Empty;
+    private bool isProcessing;
+    private string responseMessage = string.Empty;
+
+    private async Task SummarizeVideoAsync()
+    {
+        if (string.IsNullOrWhiteSpace(youtubeUrl))
+            return;
+
+        try
+        {
+            isProcessing = true;
+            responseMessage = string.Empty;
+
+            using var httpClient = HttpClientFactory.CreateClient("API");
+            var request = new SummarizeRequest { YouTubeUrl = youtubeUrl };
+            var response = await httpClient.PostAsJsonAsync("/api/summarize", request);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<SummarizeResponse>();
+                responseMessage = result?.Message ?? "No response message received.";
+            }
+            else
+            {
+                var errorResponse = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+                responseMessage = errorResponse?.Error ?? $"Error: {response.StatusCode} - {response.ReasonPhrase}";
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogError(ex, "HTTP request failed when calling summarize API");
+            responseMessage = "Error: Unable to connect to the server. Please ensure the API is running and try again.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unexpected error when calling summarize API");
+            responseMessage = "Error: An unexpected error occurred. Please try again.";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    // DTOs for API communication
+    private class SummarizeRequest
+    {
+        public string YouTubeUrl { get; set; } = string.Empty;
+    }
+
+    private class SummarizeResponse
+    {
+        public string Message { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public string RequestId { get; set; } = string.Empty;
+        public double ProcessingTimeMs { get; set; }
+    }
+
+    private class ErrorResponse
+    {
+        public string Error { get; set; } = string.Empty;
+        public string RequestId { get; set; } = string.Empty;
+        public DateTime Timestamp { get; set; }
+    }
+}
